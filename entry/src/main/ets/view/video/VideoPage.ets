@@ -65,23 +65,29 @@ struct VideoPage {
     let srcFile: fs.File | null = null;
     let outFile: fs.File | null = null;
     try {
-      srcFile = fs.openSync(videoPath, fs.OpenMode.READ_ONLY);
+      srcFile = await fs.open(videoPath, fs.OpenMode.READ_ONLY);
       gen = await media.createAVImageGenerator();
       gen.fdSrc = { fd: srcFile.fd };
       const pixel: image.PixelMap = await gen.fetchFrameByTime(0,
         media.AVImageQueryOptions.AV_IMAGE_QUERY_NEXT_SYNC, { width: -1, height: -1 });
-      const packer: image.ImagePacker = image.createImagePacker();
-      const buf: ArrayBuffer = await packer.packing(pixel, { format: 'image/jpeg', quality: 80 });
-      outFile = fs.openSync(this.thumbPath(videoPath), fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
-      fs.writeSync(outFile.fd, buf);
-      await packer.release();
-      await pixel.release();
+      try {
+        const packer: image.ImagePacker = image.createImagePacker();
+        try {
+          const buf: ArrayBuffer = await packer.packing(pixel, { format: 'image/jpeg', quality: 80 });
+          outFile = await fs.open(this.thumbPath(videoPath), fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
+          await fs.write(outFile.fd, buf);
+        } finally {
+          await packer.release();
+        }
+      } finally {
+        await pixel.release();
+      }
     } catch (err) {
       Logger.error(`gen thumb failed: ${JSON.stringify(err)}`);
     } finally {
       if (outFile !== null) {
         try {
-          fs.closeSync(outFile);
+          await fs.close(outFile);
         } catch (e) {
         }
       }
@@ -93,7 +99,7 @@ struct VideoPage {
       }
       if (srcFile !== null) {
         try {
-          fs.closeSync(srcFile);
+          await fs.close(srcFile);
         } catch (e) {
         }
       }
