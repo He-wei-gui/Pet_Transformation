@@ -51,15 +51,17 @@ export class ApiClient {
    */
   static async uploadImage(uri: string): Promise<Result<UploadResult>> {
     const req: http.HttpRequest = http.createHttp();
-    let srcFd: number = -1;
     try {
-      const file: fs.File = fs.openSync(uri, fs.OpenMode.READ_ONLY);
-      srcFd = file.fd;
-      const size: number = fs.statSync(file.fd).size;
-      const fileBuf: ArrayBuffer = new ArrayBuffer(size);
-      fs.readSync(file.fd, fileBuf);
-      fs.closeSync(file);
-      srcFd = -1;
+      const token: string = SessionStore.currentToken();
+      const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+      let fileBuf: ArrayBuffer;
+      try {
+        const size: number = (await fs.stat(file.fd)).size;
+        fileBuf = new ArrayBuffer(size);
+        await fs.read(file.fd, fileBuf);
+      } finally {
+        await fs.close(file);
+      }
 
       const boundary: string = `----HMBoundary${Date.now()}${Math.floor(Math.random() * 1000000)}`;
       const head: Uint8Array = ApiClient.asciiBytes(
@@ -73,7 +75,6 @@ export class ApiClient {
       body.set(tail, head.length + fileBytes.length);
 
       const header: Record<string, string> = { 'Content-Type': `multipart/form-data; boundary=${boundary}` };
-      const token: string = SessionStore.currentToken();
       if (token.length > 0) {
         header['Authorization'] = `Bearer ${token}`;
       }
@@ -102,12 +103,6 @@ export class ApiClient {
       }
       return Result.fail(ApiClient.parseError(text));
     } catch (err) {
-      if (srcFd >= 0) {
-        try {
-          fs.closeSync(srcFd);
-        } catch (e) {
-        }
-      }
       Logger.error(`api upload failed: ${JSON.stringify(err)}`);
       return Result.fail('err_network');
     } finally {
